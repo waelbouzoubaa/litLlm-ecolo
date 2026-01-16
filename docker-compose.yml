@@ -1,0 +1,34 @@
+version: "3.8"
+
+services:
+  litellm:
+    build:
+      context: ./litellm
+    image: litellm-ecologits:latest
+    container_name: litellm
+    environment:
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB_LITELLM}
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY}
+      # Variables pour notre entrypoint custom
+      LITELLM_CONFIG_PATH: /app/config.yaml
+      LITELLM_HOST: "0.0.0.0"
+      LITELLM_PORT: "4000"
+      DETAILED_DEBUG: "true"
+    volumes:
+      # Fichiers de config (permet modifications sans rebuild)
+      - ./litellm/config.yaml:/app/config.yaml
+      - ./litellm/custom_logger.py:/app/custom_logger.py
+      - ./litellm/ecologits_middleware.py:/app/ecologits_middleware.py
+      - ./litellm/entrypoint.py:/app/entrypoint.py
+    ports:
+      - "4000:4000"
+    networks:
+      - shared-net
+    # Plus besoin de spécifier entrypoint/command, c'est dans le Dockerfile
+    restart: unless-stopped
+
+networks:
+  shared-net:
+    external: true
+    name: litellm-network

@@ -1,0 +1,10 @@
+.env
+*.env
+__pycache__/
+*.pyc
+*.log
+volumes/
+data/
+.pgdata/
+node_modules/
+.DS_Store
