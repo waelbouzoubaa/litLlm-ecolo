@@ -60,6 +60,7 @@ class EcoLogitsImpactsMiddleware(BaseHTTPMiddleware):
 
     def _init_table(self):
         """Crée la table history_logs et les vues si elles n'existent pas."""
+        conn = None
         try:
             conn = psycopg2.connect(self.db_url)
             cur = conn.cursor()
@@ -107,6 +108,8 @@ class EcoLogitsImpactsMiddleware(BaseHTTPMiddleware):
                 CREATE INDEX IF NOT EXISTS idx_history_logs_model ON history_logs(model);
                 CREATE INDEX IF NOT EXISTS idx_history_logs_user ON history_logs(end_user_id);
             """)
+            conn.commit()
+            print("✅ [EcoLogits Middleware] Table history_logs OK", flush=True)
             
             # ============================================================
             # 2. VUE DASHBOARD : Données propres et lisibles
@@ -114,58 +117,38 @@ class EcoLogitsImpactsMiddleware(BaseHTTPMiddleware):
             cur.execute("""
                 CREATE OR REPLACE VIEW dashboard_logs AS
                 SELECT 
-                    -- Identifiants
                     id,
                     request_id,
                     timestamp,
-                    
-                    -- Utilisateur & Modèle
                     end_user_id AS utilisateur,
                     model AS modele,
-                    
-                    -- Prompt & Réponse
                     prompt_text AS prompt,
                     response_text AS reponse,
-                    
-                    -- Tokens
                     prompt_tokens,
                     completion_tokens,
                     total_tokens,
-                    
-                    -- Durée (en secondes)
                     ROUND(EXTRACT(EPOCH FROM (end_time - start_time))::numeric, 2) AS duree_sec,
-                    
-                    -- Énergie (kWh → mWh)
                     ROUND((energy_min * 1000000)::numeric, 4) AS energie_min_mwh,
                     ROUND((energy_max * 1000000)::numeric, 4) AS energie_max_mwh,
                     ROUND(((energy_min + energy_max) / 2 * 1000000)::numeric, 4) AS energie_moy_mwh,
-                    
-                    -- CO2 (kgCO2eq → mgCO2eq)
                     ROUND((gwp_min * 1000000)::numeric, 4) AS co2_min_mg,
                     ROUND((gwp_max * 1000000)::numeric, 4) AS co2_max_mg,
                     ROUND(((gwp_min + gwp_max) / 2 * 1000000)::numeric, 4) AS co2_moy_mg,
-                    
-                    -- Eau (L → mL)
                     ROUND((wcf_min * 1000)::numeric, 4) AS eau_min_ml,
                     ROUND((wcf_max * 1000)::numeric, 4) AS eau_max_ml,
                     ROUND(((wcf_min + wcf_max) / 2 * 1000)::numeric, 4) AS eau_moy_ml,
-                    
-                    -- Énergie Primaire (MJ → mJ)
                     ROUND((pe_min * 1000)::numeric, 4) AS energie_primaire_min_mj,
                     ROUND((pe_max * 1000)::numeric, 4) AS energie_primaire_max_mj,
                     ROUND(((pe_min + pe_max) / 2 * 1000)::numeric, 4) AS energie_primaire_moy_mj,
-                    
-                    -- Ressources abiotiques (kgSbeq → µgSbeq)
                     ROUND((adpe_min * 1000000000)::numeric, 6) AS ressources_min_ug,
                     ROUND((adpe_max * 1000000000)::numeric, 6) AS ressources_max_ug,
                     ROUND(((adpe_min + adpe_max) / 2 * 1000000000)::numeric, 6) AS ressources_moy_ug,
-                    
-                    -- Flag
                     CASE WHEN impacts IS NOT NULL THEN true ELSE false END AS has_impacts
-
                 FROM history_logs
                 ORDER BY timestamp DESC;
             """)
+            conn.commit()
+            print("✅ [EcoLogits Middleware] Vue dashboard_logs OK", flush=True)
             
             # ============================================================
             # 3. VUE RÉSUMÉ : Stats globales pour widgets
@@ -176,27 +159,18 @@ class EcoLogitsImpactsMiddleware(BaseHTTPMiddleware):
                     COUNT(*) AS total_requetes,
                     COUNT(DISTINCT end_user_id) AS utilisateurs_uniques,
                     COUNT(DISTINCT model) AS modeles_utilises,
-                    
-                    -- Tokens
                     COALESCE(SUM(total_tokens), 0) AS tokens_total,
                     ROUND(COALESCE(AVG(total_tokens), 0)::numeric, 0) AS tokens_moyen,
-                    
-                    -- CO2 total (en grammes)
                     ROUND(COALESCE(SUM((gwp_min + gwp_max) / 2) * 1000, 0)::numeric, 4) AS co2_total_g,
-                    
-                    -- Énergie totale (en Wh)
                     ROUND(COALESCE(SUM((energy_min + energy_max) / 2) * 1000, 0)::numeric, 4) AS energie_total_wh,
-                    
-                    -- Eau totale (en L)
                     ROUND(COALESCE(SUM((wcf_min + wcf_max) / 2), 0)::numeric, 6) AS eau_total_l,
-                    
-                    -- Période
                     MIN(timestamp) AS premiere_requete,
                     MAX(timestamp) AS derniere_requete
-
                 FROM history_logs
                 WHERE impacts IS NOT NULL;
             """)
+            conn.commit()
+            print("✅ [EcoLogits Middleware] Vue dashboard_resume OK", flush=True)
             
             # ============================================================
             # 4. VUE STATS PAR MODÈLE
@@ -206,28 +180,19 @@ class EcoLogitsImpactsMiddleware(BaseHTTPMiddleware):
                 SELECT 
                     model AS modele,
                     COUNT(*) AS nb_requetes,
-                    
-                    -- Tokens
                     SUM(total_tokens) AS tokens_total,
                     ROUND(AVG(total_tokens)::numeric, 0) AS tokens_moyen,
-                    
-                    -- CO2 moyen par requête (mg)
                     ROUND(AVG((gwp_min + gwp_max) / 2 * 1000000)::numeric, 4) AS co2_moy_mg,
-                    
-                    -- CO2 total (g)
                     ROUND(SUM((gwp_min + gwp_max) / 2 * 1000)::numeric, 4) AS co2_total_g,
-                    
-                    -- Énergie moyenne (mWh)
                     ROUND(AVG((energy_min + energy_max) / 2 * 1000000)::numeric, 4) AS energie_moy_mwh,
-                    
-                    -- Temps de réponse moyen
                     ROUND(AVG(EXTRACT(EPOCH FROM (end_time - start_time)))::numeric, 2) AS duree_moy_sec
-
                 FROM history_logs
                 WHERE impacts IS NOT NULL
                 GROUP BY model
                 ORDER BY nb_requetes DESC;
             """)
+            conn.commit()
+            print("✅ [EcoLogits Middleware] Vue dashboard_stats_modele OK", flush=True)
             
             # ============================================================
             # 5. VUE STATS PAR UTILISATEUR
@@ -237,27 +202,18 @@ class EcoLogitsImpactsMiddleware(BaseHTTPMiddleware):
                 SELECT 
                     end_user_id AS utilisateur,
                     COUNT(*) AS nb_requetes,
-                    
-                    -- Tokens
                     SUM(total_tokens) AS tokens_total,
-                    
-                    -- CO2 total (g)
                     ROUND(SUM((gwp_min + gwp_max) / 2 * 1000)::numeric, 4) AS co2_total_g,
-                    
-                    -- Énergie totale (Wh)
                     ROUND(SUM((energy_min + energy_max) / 2 * 1000)::numeric, 4) AS energie_total_wh,
-                    
-                    -- Eau totale (mL)
                     ROUND(SUM((wcf_min + wcf_max) / 2 * 1000)::numeric, 4) AS eau_total_ml,
-                    
-                    -- Dernière activité
                     MAX(timestamp) AS derniere_activite
-
                 FROM history_logs
                 WHERE impacts IS NOT NULL
                 GROUP BY end_user_id
                 ORDER BY nb_requetes DESC;
             """)
+            conn.commit()
+            print("✅ [EcoLogits Middleware] Vue dashboard_stats_utilisateur OK", flush=True)
             
             # ============================================================
             # 6. VUE STATS PAR JOUR
@@ -268,32 +224,28 @@ class EcoLogitsImpactsMiddleware(BaseHTTPMiddleware):
                     DATE(timestamp) AS jour,
                     COUNT(*) AS nb_requetes,
                     COUNT(DISTINCT end_user_id) AS utilisateurs_actifs,
-                    
-                    -- Tokens
                     SUM(total_tokens) AS tokens_total,
-                    
-                    -- CO2 total (g)
                     ROUND(SUM((gwp_min + gwp_max) / 2 * 1000)::numeric, 4) AS co2_total_g,
-                    
-                    -- Énergie totale (Wh)
                     ROUND(SUM((energy_min + energy_max) / 2 * 1000)::numeric, 4) AS energie_total_wh,
-                    
-                    -- Eau totale (mL)
                     ROUND(SUM((wcf_min + wcf_max) / 2 * 1000)::numeric, 4) AS eau_total_ml
-
                 FROM history_logs
                 WHERE impacts IS NOT NULL
                 GROUP BY DATE(timestamp)
                 ORDER BY jour DESC;
             """)
-            
             conn.commit()
+            print("✅ [EcoLogits Middleware] Vue dashboard_stats_jour OK", flush=True)
+            
             cur.close()
             conn.close()
-            print("✅ [EcoLogits Middleware] Table et vues créées", flush=True)
+            print("✅ [EcoLogits Middleware] Toutes les vues créées avec succès", flush=True)
             
         except Exception as e:
-            print(f"⚠️ [EcoLogits Middleware] Init error: {e}", flush=True)
+            print(f"❌ [EcoLogits Middleware] Init error: {e}", flush=True)
+            import traceback
+            traceback.print_exc()
+            if conn:
+                conn.close()
 
     async def dispatch(self, request, call_next):
         path = request.url.path

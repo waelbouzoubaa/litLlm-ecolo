@@ -9,6 +9,7 @@ WORKDIR /app
 COPY config.yaml /app/config.yaml
 COPY custom_logger.py /app/custom_logger.py
 COPY ecologits_middleware.py /app/ecologits_middleware.py
+COPY dashboard_api.py /app/dashboard_api.py
 COPY entrypoint.py /app/entrypoint.py
 
 # Variables d'environnement par défaut

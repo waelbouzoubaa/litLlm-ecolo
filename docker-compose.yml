@@ -20,6 +20,7 @@ services:
       - ./litellm/config.yaml:/app/config.yaml
       - ./litellm/custom_logger.py:/app/custom_logger.py
       - ./litellm/ecologits_middleware.py:/app/ecologits_middleware.py
+      - ./litellm/dashboard_api.py:/app/dashboard_api.py
       - ./litellm/entrypoint.py:/app/entrypoint.py
     ports:
       - "4000:4000"
